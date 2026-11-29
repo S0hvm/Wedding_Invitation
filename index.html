@@ -75,13 +75,16 @@
       pointer-events: none; overflow: hidden;
       background: radial-gradient(ellipse farthest-corner at var(--cx, 50%) var(--cy, 50%), rgba(22, 3, 6, 0) 38%, rgba(22, 3, 6, 0.5) 100%);
     }
-    .alpana { position: absolute; display: block; pointer-events: none; overflow: visible; }
-    .backdrop .alpana {
-      left: var(--cx, 50%); top: var(--cy, 50%);
-      width: var(--d, 100vmax); height: var(--d, 100vmax);
-      transform: translate(-50%, -50%);
-      animation: arrive 1400ms ease-out backwards;
+    /* drawn once onto a canvas, then turned slowly by the graphics chip */
+    .alpana {
+      position: absolute; display: block; pointer-events: none;
+      width: var(--ad); height: var(--ad);
+      margin: calc(var(--ad) / -2) 0 0 calc(var(--ad) / -2);
+      will-change: transform;
+      animation: arrive 1400ms ease-out backwards, alpanaTurn 180s linear infinite;
     }
+    .backdrop .alpana { --ad: var(--d, 100vmax); left: var(--cx, 50%); top: var(--cy, 50%); }
+    @keyframes alpanaTurn { to { transform: rotate(360deg); } }
 
     /* Phone held upright: lay the landscape canvas on its side so the card
        uses the long edge of the screen. Turn the phone and it reads upright,
@@ -385,11 +388,7 @@
     .turn .names-en { font-size: clamp(17px, 5vw, 21px); }
     .turn-mark { position: relative; margin: clamp(34px, 9vh, 64px) 0 18px; }
     .turn-art { display: block; width: 92px; height: 92px; color: var(--ivory-2); }
-    .turn-mark .alpana {
-      left: 50%; top: 50%; z-index: -1;
-      width: min(128vw, 600px); height: min(128vw, 600px);
-      transform: translate(-50%, -50%);
-    }
+    .turn-mark .alpana { --ad: min(128vw, 600px); left: 50%; top: 50%; z-index: -1; }
     .turn-bn { font-family: var(--bn); font-size: 19px; line-height: 1.45; color: var(--ivory); }
     .turn-en { font-family: var(--en); font-style: italic; font-size: 17px; line-height: 1.35; color: var(--ivory-2); margin-top: 4px; max-width: 280px; }
     .turn .btn { width: auto; min-width: 220px; min-height: 50px; font-size: 16px; margin-top: 30px; padding: 0 26px; }
@@ -476,7 +475,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .app, .turn, .backdrop .alpana { animation: none !important; }
+      .app, .turn, .alpana { animation: none !important; }
       .page-sheet.flip-up-out, .page-sheet.flip-down-in { animation-duration: 1ms; }
     }
   </style>
@@ -491,7 +490,7 @@
     <p class="names">সোহম <span class="o">ও</span> সুকন্যা</p>
     <p class="names-en" lang="en">Soham &amp; Sukanya</p>
     <div class="turn-mark">
-      <svg class="alpana" viewBox="0 0 1000 1000" aria-hidden="true"><use href="#alpana" width="1000" height="1000"/></svg>
+      <canvas class="alpana" id="turnAlpana" aria-hidden="true"></canvas>
       <svg class="turn-art" viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="35" y="14" width="26" height="46" rx="4"/>
         <path d="M44 19h8"/>
@@ -507,7 +506,7 @@
 
   <div class="frame" id="frame">
     <div class="backdrop" aria-hidden="true">
-      <svg class="alpana" viewBox="0 0 1000 1000"><use href="#alpana" width="1000" height="1000"/></svg>
+      <canvas class="alpana" id="backAlpana"></canvas>
     </div>
     <div class="app">
 
@@ -760,6 +759,40 @@
       });
     }
 
+    /* ---------- Alpana: painted once per size onto a canvas, rotated by CSS ---------- */
+    const ALPANA = [...document.querySelectorAll('#alpana path')].map((p) => ({
+      path: new Path2D(p.getAttribute('d')),
+      fill: p.getAttribute('fill') && p.getAttribute('fill') !== 'none' ? p.getAttribute('fill') : null,
+      fillAlpha: +(p.getAttribute('fill-opacity') || 1),
+      stroke: p.getAttribute('stroke'),
+      strokeAlpha: +(p.getAttribute('stroke-opacity') || 1),
+      strokeWidth: +(p.getAttribute('stroke-width') || 1)
+    }));
+    function paintAlpana(canvas, cssSize) {
+      cssSize = Math.round(cssSize);
+      if (!canvas || !cssSize || canvas.dataset.size === String(cssSize)) return;
+      canvas.dataset.size = String(cssSize);
+      const ratio = Math.min(window.devicePixelRatio || 1, 2048 / cssSize);   // cap the bitmap at 2048px
+      const px = Math.round(cssSize * ratio);
+      canvas.width = px; canvas.height = px;
+      const ctx = canvas.getContext('2d');
+      const k = px / 1000;                                   // symbol is drawn in a -500..500 box
+      ctx.setTransform(k, 0, 0, k, px / 2, px / 2);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ALPANA.forEach((a) => {
+        if (a.fill) { ctx.globalAlpha = a.fillAlpha; ctx.fillStyle = a.fill; ctx.fill(a.path); }
+        if (a.stroke) {
+          ctx.globalAlpha = a.strokeAlpha; ctx.strokeStyle = a.stroke;
+          ctx.lineWidth = (a.strokeWidth * ratio) / k;         // keep the line 1.4 screen px wide
+          ctx.stroke(a.path);
+        }
+      });
+    }
+    function paintTurnAlpana() {
+      const c = $('turnAlpana');
+      if (c && c.clientWidth) paintAlpana(c, c.clientWidth);
+    }
+
     /* Every page is fitted to the stage at its own aspect ratio. */
     function layout() {
       const W = cardStage.clientWidth, H = cardStage.clientHeight;
@@ -770,7 +803,10 @@
       while (el && el !== fr) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; }
       fr.style.setProperty('--cx', Math.round(x + W / 2) + 'px');
       fr.style.setProperty('--cy', Math.round(y + H / 2) + 'px');
-      fr.style.setProperty('--d', Math.round(Math.max(fr.clientWidth, fr.clientHeight) * 1.04) + 'px');
+      const d = Math.round(Math.max(fr.clientWidth, fr.clientHeight) * 1.04);
+      fr.style.setProperty('--d', d + 'px');
+      paintAlpana($('backAlpana'), d);
+      paintTurnAlpana();
       sheetEls.forEach((el, i) => {
         const r = PAGES[i].ratio;
         const w = Math.floor(Math.min(W, H / r));
@@ -1079,6 +1115,7 @@
 
     buildPages();
     buildRig();
+    paintTurnAlpana();
     layout();
     renderStatic(0);
     capReady = true;
