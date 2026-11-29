@@ -179,16 +179,21 @@
     }
     .pager.fade .page-title, .pager.fade .page-sub { opacity: 0; }
 
-    .dots { display: flex; gap: 6px; align-items: center; margin-top: clamp(8px, 2.6cqh, 14px); }
+    .dots { display: flex; gap: 2px; align-items: center; margin-top: clamp(8px, 2.6cqh, 14px); }
+    /* fixed-size slots; the mark stretches with a transform so nothing re-lays out mid-turn */
     .dot-btn {
-      appearance: none; border: 0; padding: 0;
-      width: 12px; height: 3px; border-radius: 2px;
-      background: var(--ivory-3);
+      appearance: none; border: 0; padding: 0; background: none;
+      width: 22px; height: 3px;
       cursor: pointer; position: relative;
-      transition: width 250ms ease, background 250ms ease;
     }
-    .dot-btn::after { content: ''; position: absolute; inset: -12px -3px; }
-    .dot-btn.is-active { width: 24px; background: var(--brass); }
+    .dot-btn::before {
+      content: ''; position: absolute; inset: 0; border-radius: 2px;
+      background: var(--ivory-3);
+      transform: scaleX(0.55);
+      transition: transform 250ms ease, background-color 250ms ease;
+    }
+    .dot-btn::after { content: ''; position: absolute; inset: -12px -1px; }
+    .dot-btn.is-active::before { transform: none; background: var(--brass); }
     .dot-btn:focus-visible { outline: 2px solid var(--ivory); outline-offset: 4px; }
 
     /* ---------- Buttons ---------- */
@@ -261,19 +266,18 @@
       grid-area: stage;
       position: relative;
       min-width: 0; min-height: 0;
-      --sheet-shadow:
+      /* Shadows are fixed per page and never animate: repainting big blurred
+         shadows during a page turn is what makes phones stutter. */
+      --shadow-flat:
+        0 1px 2px rgba(var(--shadow), 0.40),
+        0 22px 38px -16px rgba(var(--shadow), 0.85);
+      --shadow-stack:
         0 1px 2px rgba(var(--shadow), 0.40),
         0 22px 38px -16px rgba(var(--shadow), 0.85),
         0 5px 0 -2px #e9dfc8,
         0 6px 2px -2px rgba(var(--shadow), 0.28),
         0 10px 0 -4px #d6c8a8,
         0 11px 2px -4px rgba(var(--shadow), 0.30);
-    }
-    .stage.flat {
-      --sheet-shadow:
-        0 1px 2px rgba(var(--shadow), 0.40),
-        0 22px 38px -16px rgba(var(--shadow), 0.85),
-        0 0 0 0 transparent, 0 0 0 0 transparent, 0 0 0 0 transparent, 0 0 0 0 transparent;
     }
 
     .card-stage {
@@ -298,16 +302,15 @@
       will-change: transform, opacity;
       pointer-events: none;
       opacity: 0;
-      box-shadow: var(--sheet-shadow);
-      transition: box-shadow 450ms ease;
+      box-shadow: var(--shadow-stack);          /* pages with more pages beneath */
     }
+    .page-sheet[data-flat] { box-shadow: var(--shadow-flat); }   /* envelope and last page */
     .page-sheet.is-current { opacity: 1; z-index: 20; pointer-events: auto; transform: rotateX(0deg); }
     .page-sheet.is-under {
       opacity: 1; z-index: 10; transform: rotateX(0deg) scale(0.992);
-      filter: brightness(0.86);
-      transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1), filter 600ms ease, box-shadow 450ms ease;
+      transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .page-sheet.is-under.revealing { transform: rotateX(0deg) scale(1); filter: brightness(1); }
+    .page-sheet.is-under.revealing { transform: rotateX(0deg) scale(1); }
 
     .page-sheet.flip-up-out  { opacity: 1; z-index: 30; animation: flipUpOut 950ms cubic-bezier(0.45, 0.05, 0.25, 1) forwards; }
     .page-sheet.flip-down-in { opacity: 1; z-index: 30; animation: flipDownIn 950ms cubic-bezier(0.4, 0.1, 0.25, 1) forwards; }
@@ -343,6 +346,15 @@
     .page-sheet.flip-up-out .page-sheen,
     .page-sheet.flip-down-in .page-sheen,
     .page-sheet.is-dragging .page-sheen { opacity: 1; }
+    /* dims a page lying underneath; a plain fade the graphics chip does without repainting */
+    .page-shade {
+      position: absolute; inset: 0;
+      background: rgb(var(--shadow));
+      opacity: 0; pointer-events: none;
+      transition: opacity 600ms ease;
+    }
+    .page-sheet.is-under .page-shade { opacity: 0.14; }
+    .page-sheet.is-under.revealing .page-shade { opacity: 0; }
     .page-back {
       transform: rotateX(180deg);
       background: linear-gradient(180deg, #efe6d1 0%, #e6dabd 100%);
@@ -357,8 +369,10 @@
     }
     .fold-rig.is-on { visibility: visible; }
     .fold-rig img { display: block; pointer-events: none; }
-    .rig-base { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 3px; box-shadow: var(--sheet-shadow); }
-    .rig-under, .rig-panel { position: absolute; }
+    .rig-base { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 3px; box-shadow: var(--shadow-stack); }
+    .rig-under, .rig-panel, .rig-under-shadow { position: absolute; }
+    .rig-under-shadow { border-radius: 2px; opacity: 0; }        /* shadow set once in JS, only faded */
+    .rig-under .page-shade { transition: none; }
     .rig-under img { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; }
     .rig-panel { transform-origin: center top; transform-style: preserve-3d; }
     .rig-face {
@@ -433,7 +447,8 @@
     @media (orientation: portrait) and (min-width: 601px) {
       .app {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
-        grid-template-rows: auto minmax(0, 1fr) auto auto;
+        /* fixed controls row: a longer page title must never resize the card mid-turn */
+        grid-template-rows: auto minmax(0, 1fr) 96px auto;
         grid-template-areas:
           ".     brand sound"
           "stage stage stage"
@@ -741,7 +756,10 @@
         img.src = page.src; img.alt = page.alt; img.draggable = false;
         const sheen = document.createElement('div');
         sheen.className = 'page-sheen';
-        front.append(img, sheen);
+        const shade = document.createElement('div');
+        shade.className = 'page-shade';
+        front.append(img, sheen, shade);
+        if (idx === 0 || idx === PAGES.length - 1) sheet.dataset.flat = '';
         const back = document.createElement('div');
         back.className = 'page-face page-back';
         sheet.append(front, back);
@@ -772,7 +790,7 @@
       cssSize = Math.round(cssSize);
       if (!canvas || !cssSize || canvas.dataset.size === String(cssSize)) return;
       canvas.dataset.size = String(cssSize);
-      const ratio = Math.min(window.devicePixelRatio || 1, 2048 / cssSize);   // cap the bitmap at 2048px
+      const ratio = Math.min(window.devicePixelRatio || 1, 1800 / cssSize);   // cap the bitmap at 1800px (lighter on phone memory)
       const px = Math.round(cssSize * ratio);
       canvas.width = px; canvas.height = px;
       const ctx = canvas.getContext('2d');
@@ -801,17 +819,19 @@
       const fr = $('frame');
       let x = 0, y = 0, el = cardStage;
       while (el && el !== fr) { x += el.offsetLeft; y += el.offsetTop; el = el.offsetParent; }
-      fr.style.setProperty('--cx', Math.round(x + W / 2) + 'px');
-      fr.style.setProperty('--cy', Math.round(y + H / 2) + 'px');
+      /* write only what changed, so starting a page turn never restyles the page */
+      const put = (style, prop, v) => { if (style.getPropertyValue(prop) !== v) style.setProperty(prop, v); };
+      put(fr.style, '--cx', Math.round(x + W / 2) + 'px');
+      put(fr.style, '--cy', Math.round(y + H / 2) + 'px');
       const d = Math.round(Math.max(fr.clientWidth, fr.clientHeight) * 1.04);
-      fr.style.setProperty('--d', d + 'px');
+      put(fr.style, '--d', d + 'px');
       paintAlpana($('backAlpana'), d);
       paintTurnAlpana();
       sheetEls.forEach((el, i) => {
         const r = PAGES[i].ratio;
         const w = Math.floor(Math.min(W, H / r));
-        el.style.width = w + 'px';
-        el.style.height = Math.floor(w * r) + 'px';
+        put(el.style, 'width', w + 'px');
+        put(el.style, 'height', Math.floor(w * r) + 'px');
       });
     }
 
@@ -840,7 +860,6 @@
       prevBtn.disabled = idx === 0;
       nextBtn.disabled = last;
       nextLabel.textContent = idx === 0 ? 'Open' : 'Next';
-      stage.classList.toggle('flat', idx === 0 || last);
     }
 
     function resetSheetClasses() {
@@ -870,12 +889,18 @@
         { transform: 'translateY(26%) scale(0.95)', opacity: 0.85, offset: 0.62 },
         { transform: 'translateY(44%) scale(0.92)', opacity: 0, offset: 1 }
       ], { duration: OPEN_DURATION, easing: 'cubic-bezier(0.45, 0, 0.2, 1)', fill: 'both', direction: dir });
+      const cardTiming = { duration: OPEN_DURATION, delay: reverse ? 0 : 80, easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)', fill: 'both', direction: dir };
       const cardAnim = cardSheet.animate([
-        { transform: 'translateY(5%) scale(0.92)', filter: 'brightness(0.8)', offset: 0 },
-        { transform: 'translateY(-2.5%) scale(1.01)', filter: 'brightness(1)', offset: 0.7 },
-        { transform: 'translateY(0) scale(1)', filter: 'brightness(1)', offset: 1 }
-      ], { duration: OPEN_DURATION, delay: reverse ? 0 : 80, easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)', fill: 'both', direction: dir });
-      state.anims.push(envAnim, cardAnim);
+        { transform: 'translateY(5%) scale(0.92)', offset: 0 },
+        { transform: 'translateY(-2.5%) scale(1.01)', offset: 0.7 },
+        { transform: 'translateY(0) scale(1)', offset: 1 }
+      ], cardTiming);
+      const shadeAnim = cardSheet.querySelector('.page-shade').animate([
+        { opacity: 0.2, offset: 0 },
+        { opacity: 0, offset: 0.7 },
+        { opacity: 0, offset: 1 }
+      ], cardTiming);
+      state.anims.push(envAnim, cardAnim, shadeAnim);
     }
 
     /* ---------- Cover -> first inner page ----------
@@ -907,7 +932,8 @@
       rig.setAttribute('aria-hidden', 'true');
       rig.innerHTML =
         '<img class="rig-base" alt="">' +
-        '<div class="rig-under"><img alt=""></div>' +
+        '<div class="rig-under-shadow"></div>' +
+        '<div class="rig-under"><img alt=""><div class="page-shade"></div></div>' +
         '<div class="rig-panel"><div class="rig-face front"><img alt=""><div class="page-sheen"></div></div>' +
         '<div class="rig-face back"></div></div>';
       rig.querySelector('.rig-base').src = PAGES[COVER].src;
@@ -938,9 +964,10 @@
         left: cx + 'px', top: cy + 'px', width: cw + 'px', height: ch + 'px',
         perspective: (1800 / k).toFixed(1) + 'px', perspectiveOrigin: `50% ${py.toFixed(1)}px`
       });
-      rig.querySelectorAll('.rig-under, .rig-panel').forEach((el) => Object.assign(el.style, {
+      rig.querySelectorAll('.rig-under, .rig-panel, .rig-under-shadow').forEach((el) => Object.assign(el.style, {
         left: px + 'px', top: py + 'px', width: pw + 'px', height: ph + 'px'
       }));
+      rig.querySelector('.rig-under-shadow').style.boxShadow = sheetShadow(1 / k);   // set once; only faded
       Object.assign(rig.querySelector('.rig-face.front img').style, {
         width: cw + 'px', height: ch + 'px', left: -px + 'px', top: -py + 'px'
       });
@@ -949,10 +976,10 @@
     }
 
     function playFold(forward) {
-      const { zoom, k } = fitRig();
+      const { zoom } = fitRig();
       const panel = rig.querySelector('.rig-panel'), base = rig.querySelector('.rig-base');
-      const under = rig.querySelector('.rig-under'), sheen = rig.querySelector('.rig-face .page-sheen');
-      const noShadow = sheetShadow(0), shadow = sheetShadow(1 / k);
+      const sheen = rig.querySelector('.rig-face .page-sheen');
+      const underShade = rig.querySelector('.rig-under .page-shade'), underShadow = rig.querySelector('.rig-under-shadow');
       const zoomEase = 'cubic-bezier(0.65, 0, 0.35, 1)';
       const flipAt = ZOOM_MS + ZOOM_PAUSE;
       rig.classList.add('is-on');
@@ -962,18 +989,16 @@
         a.push(panel.animate(FLIP_UP_KF, { duration: FLIP_DURATION, delay: flipAt, easing: 'cubic-bezier(0.45, 0.05, 0.25, 1)', fill: 'both' }));
         a.push(sheen.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1 }], { duration: FLIP_DURATION, delay: flipAt, fill: 'both' }));
         a.push(base.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: FLIP_DURATION, delay: flipAt, fill: 'both' }));
-        a.push(under.animate([
-          { filter: 'brightness(0.86)', boxShadow: noShadow },
-          { filter: 'brightness(1)', boxShadow: shadow }
-        ], { duration: FLIP_DURATION * 0.8, delay: flipAt, easing: 'ease-out', fill: 'both' }));
+        const reveal = { duration: FLIP_DURATION * 0.8, delay: flipAt, easing: 'ease-out', fill: 'both' };
+        a.push(underShade.animate([{ opacity: 0.14 }, { opacity: 0 }], reveal));
+        a.push(underShadow.animate([{ opacity: 0 }, { opacity: 1 }], reveal));
       } else {
         a.push(panel.animate(FLIP_DOWN_KF, { duration: FLIP_DURATION, easing: 'cubic-bezier(0.4, 0.1, 0.25, 1)', fill: 'both' }));
         a.push(sheen.animate([{ opacity: 1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: FLIP_DURATION, fill: 'both' }));
         a.push(base.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: FLIP_DURATION, fill: 'both' }));
-        a.push(under.animate([
-          { filter: 'brightness(1)', boxShadow: shadow },
-          { filter: 'brightness(0.86)', boxShadow: noShadow }
-        ], { duration: FLIP_DURATION, easing: 'ease-in', fill: 'both' }));
+        const cover = { duration: FLIP_DURATION, easing: 'ease-in', fill: 'both' };
+        a.push(underShade.animate([{ opacity: 0 }, { opacity: 0.14 }], cover));
+        a.push(underShadow.animate([{ opacity: 1 }, { opacity: 0 }], cover));
         a.push(rig.animate([{ transform: zoom }, { transform: 'none' }], { duration: ZOOM_MS, delay: FLIP_DURATION + ZOOM_PAUSE, easing: zoomEase, fill: 'both' }));
       }
       state.anims.push(...a);
